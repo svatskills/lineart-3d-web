@@ -1,0 +1,34 @@
+name: validate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Manifests are valid JSON
+        run: |
+          python3 -m json.tool .claude-plugin/plugin.json > /dev/null
+          python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
+
+      - name: Script compiles
+        run: python3 -m py_compile skills/lineart-3d-web/scripts/glb-stats.py
+
+      - name: Skill frontmatter
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          text = pathlib.Path("skills/lineart-3d-web/SKILL.md").read_text()
+          m = re.match(r"---\n(.*?)\n---", text, re.S)
+          if not m:
+              sys.exit("SKILL.md has no frontmatter")
+          fm = m.group(1)
+          for key in ("name:", "description:"):
+              if key not in fm:
+                  sys.exit(f"frontmatter missing {key}")
+          print("frontmatter ok")
+          PY

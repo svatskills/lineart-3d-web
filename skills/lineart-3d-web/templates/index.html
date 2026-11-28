@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<!--
+  LINE-ART 3D WEB — reference implementation
+  -------------------------------------------
+  One white page, one model, drawn as inked edges only.
+
+  Knobs, in the order you'll want them:
+    MODEL_URL        search "model.glb"              <- your GLB
+    INK colour       0x0c1620 / '#0c1620'            <- line colour
+    EDGE threshold   EdgesGeometry(.., 30)           <- 30 deg is the sweet spot
+    FADE             fadeLen / deadL / deadR / yDead <- how the ends dissolve
+    FRAMING          resize()                        <- aim, crop, portrait branch
+    MOTION           update()                        <- parallax + scroll dolly
+
+  Requires: three.js (r160) + GLTFLoader + BufferGeometryUtils, served locally.
+  Read references/tuning.md before changing numbers.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>line-art 3D web</title>
+<meta name="description" content="A 3D model drawn as ink edges on white.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffffff'/%3E%3Cellipse cx='16' cy='11' rx='9.5' ry='3.2' fill='none' stroke='%2316222e' stroke-width='1.3'/%3E%3Cpath d='M8.5 13.5 13 27M23.5 13.5 19 27M16 14v13' stroke='%2316222e' stroke-width='1.3' fill='none'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#ffffff">
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  html{overflow-x:hidden;background:#fff;scrollbar-width:none}
+  html::-webkit-scrollbar,body::-webkit-scrollbar{width:0;height:0;display:none}
+  html,body{margin:0;background:#ffffff;overflow-x:hidden;scroll-behavior:smooth;max-width:100%}
+  body{-webkit-font-smoothing:antialiased}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1}
+  .feather{
+    position:fixed;inset:0;pointer-events:none;z-index:2;
+    background:
+      radial-gradient(115% 100% at 50% 46%,
+        rgba(255,255,255,0) 52%,
+        rgba(255,255,255,.16) 72%,
+        rgba(255,255,255,.66) 88%,
+        rgba(255,255,255,.97) 100%),
+      linear-gradient(to top,    rgba(255,255,255,.92) 0%, rgba(255,255,255,0) 20%),
+      linear-gradient(to bottom, rgba(255,255,255,.88) 0%, rgba(255,255,255,0) 16%),
+      linear-gradient(to left,   rgba(255,255,255,.90) 0%, rgba(255,255,255,0) 13%),
+      linear-gradient(to right,  rgba(255,255,255,.90) 0%, rgba(255,255,255,0) 13%);
+  }
+
+  .sect{
+    position:relative;z-index:3;
+    min-height:100svh;min-height:100dvh;
+    display:flex;align-items:center;
+    padding:12vh 7vw clamp(120px,20vh,240px);
+  }
+  .sect.first{align-items:flex-start;padding-top:11vh}
+  .prose{
+    max-width:34ch;
+    background:#fff;
+    padding:1.8rem 3.4rem 1.8rem 0;
+    box-shadow:0 0 2.5rem 1.2rem rgba(255,255,255,.92);
+  }
+  .kicker{
+    margin:0 0 1.1rem;font-family:Georgia,"Times New Roman",serif;
+    font-size:clamp(12px,1vw,14px);letter-spacing:.14em;text-transform:uppercase;
+    color:#8b97a3;
+  }
+  .prose h2{
+    margin:0 0 1rem;font-family:Georgia,"Times New Roman",serif;font-weight:400;
+    font-size:clamp(30px,3.6vw,54px);line-height:1.06;letter-spacing:-.01em;color:#16222e;
+  }
+  .prose p{
+    margin:0 0 1.1rem;font-family:Georgia,"Times New Roman",serif;
+    font-size:clamp(16px,1.35vw,20px);line-height:1.55;color:#3a4753;
+  }
+  .prose p:last-child{margin-bottom:0}
+  .facts{margin:1.6rem 0 0;padding:0;list-style:none}
+  .facts li{
+    display:flex;gap:1.4rem;padding:.55rem 0;
+    border-top:1px solid rgba(22,34,46,.12);
+    font-family:Georgia,"Times New Roman",serif;font-size:clamp(14px,1.15vw,17px);
+    color:#3a4753;
+  }
+  .facts b{min-width:8ch;font-weight:400;color:#16222e;letter-spacing:.02em}
+  .prose a{color:#16222e;text-decoration:none;border-bottom:1px solid rgba(22,34,46,.35)}
+  .prose a:hover{border-bottom-color:#16222e}
+  .hero{
+    position:relative;max-width:52vw;
+  }
+  .hero h1{
+    margin:0;
+    font-family:Georgia,"Times New Roman",serif;
+    font-size:clamp(58px,9.6vw,148px);
+    font-weight:400;
+    line-height:.94;
+    letter-spacing:.005em;
+    text-transform:uppercase;
+    color:transparent;
+    -webkit-text-stroke:1.4px #16222e;
+    text-stroke:1.4px #16222e;
+  }
+  .hero p{
+    margin:1.5rem 0 0;
+    font-family:Georgia,"Times New Roman",serif;
+    font-size:clamp(18px,1.7vw,25px);
+    line-height:1.4;
+    letter-spacing:.01em;
+    color:#3a4753;
+    max-width:30ch;
+  }
+  @media (max-width:700px){
+    .hero{padding:5.5vw 0 0;max-width:none}
+
+    .hero h1{font-size:clamp(52px,17vw,92px);-webkit-text-stroke:1.2px #16222e;text-stroke:1.2px #16222e;line-height:.98}
+    .hero p{font-size:clamp(13px,3.5vw,16px);max-width:21ch;margin:.9rem 0 0;line-height:1.38}
+    .sect{padding:12vh 8vw clamp(120px,22vh,220px)}
+    .sect.first{padding-top:9vh}
+    .prose{
+      max-width:none;padding:1.5rem 0;background:#fff;
+      box-shadow:0 0 2.2rem 1rem rgba(255,255,255,.95);
+    }
+    .prose h2{font-size:clamp(28px,8vw,40px)}
+    .prose p{font-size:clamp(15px,4vw,18px)}
+    .facts{margin-top:1.2rem}
+    .facts li{flex-direction:column;gap:.1rem;font-size:clamp(14px,3.6vw,16px);padding:.5rem 0}
+    .facts b{min-width:0}
+  }
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"./js/three.module.js",
+  "three/addons/":"./js/jsm/"
+}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<section id="top" class="sect first">
+  <header class="hero">
+    <h1>OBJECT</h1>
+    <p>Replace this line with your own. The model is drawn as edges only, nothing is shaded.</p>
+  </header>
+</section>
+
+<div class="feather"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+
+/* ---------------- configuration ---------------- */
+const MODEL_URL = './model.glb';   // your GLB, same folder
+const INK       = 0x0c1620;       // line colour
+const FOV       = 26;             // long lens; keep it under ~35
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0xffffff, 1);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+const camera = new THREE.PerspectiveCamera(FOV, 1, 12, 4000);
+
+/* pure white faces: the page is white, so only the ink shows */
+const faceMat = new THREE.MeshBasicMaterial({
+  color: 0xffffff,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: 0.4,
+  polygonOffsetUnits: 1
+});
+
+const ghostMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+
+const cableSolid = new THREE.MeshBasicMaterial({ color: 0x2b3947 });
+
+const cableInk = new THREE.LineBasicMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  transparent: true,
+  opacity: .9,
+  depthWrite: false
+});
+
+const inkMat = new THREE.LineBasicMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  transparent: true,
+  opacity: .95,
+  depthWrite: false
+});
+
+const BASE_YAW = 0.78;
+const TARGET_SPAN = 430;
+const BODY_Y = 18;
+
+const root = new THREE.Group();
+scene.add(root);
+
+let size = new THREE.Vector3(430, 120, 40);
+let center = new THREE.Vector3(0, 60, 0);
+let focalX = 0, focalTop = 100, ready = false;
+
+new GLTFLoader().load(MODEL_URL, (gltf) => {
+  const m = gltf.scene;
+
+  // longest horizontal axis onto X
+  const b0 = new THREE.Box3().setFromObject(m);
+  const s0 = b0.getSize(new THREE.Vector3());
+  if (s0.z > s0.x) m.rotation.y = Math.PI / 2;
+  m.updateMatrixWorld(true);
+
+  // normalise to the real 430 m span
+  const b1 = new THREE.Box3().setFromObject(m);
+  const s1 = b1.getSize(new THREE.Vector3());
+  m.scale.setScalar(TARGET_SPAN / Math.max(s1.x, s1.z));
+  m.updateMatrixWorld(true);
+
+  // sit on the deck height
+  const b2 = new THREE.Box3().setFromObject(m);
+  const c2 = b2.getCenter(new THREE.Vector3());
+  m.position.sub(new THREE.Vector3(c2.x, b2.min.y, c2.z));
+  m.position.y += BODY_Y;
+  root.add(m);
+  root.updateMatrixWorld(true);
+
+  const meshes = [];
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.computeBoundingBox();
+    const bb = o.geometry.boundingBox;
+    const sz = [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z].sort((a, b) => b - a);
+    o.userData.bb = bb;
+    o.userData.isCable = sz[0] / Math.max(sz[1], 1e-6) > 20 && sz[1] < 1.0;
+    o.userData.w = sz[1];
+    o.material = o.userData.isCable ? ghostMat : faceMat;
+    meshes.push(o);
+  });
+
+  // ink: one stroke per cable, creases on everything else
+  const v = new THREE.Vector3();
+  for (const o of meshes) {
+    let lines;
+    if (o.userData.isCable) {
+      // exact cable direction: farthest vertex pair, not the bounding box
+      const szW = o.userData.w || 0.1;
+      const pos = o.geometry.attributes.position;
+      const pts = [];
+      for (let i = 0; i < pos.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i));
+      let a = pts[0], b = pts[0], best = -1;
+      for (const p of pts) { const d = p.distanceToSquared(pts[0]); if (d > best) { best = d; b = p; } }
+      best = -1;
+      for (const p of pts) { const d = p.distanceToSquared(b); if (d > best) { best = d; a = p; } }
+      lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([a, b]), cableInk);
+    } else {
+      lines = new THREE.LineSegments(new THREE.EdgesGeometry(mergeVertices(o.geometry.clone()), 30), inkMat);
+    }
+    if (lines) { lines.renderOrder = 2; o.add(lines); }
+  }
+
+  // feather the drawing out where the model ends, on the model itself
+  const worldBox = new THREE.Box3().setFromObject(root);
+  const x0 = worldBox.min.x;
+  const x1 = worldBox.max.x;
+  const fadeLen = (x1 - x0) * 0.034;     // ramp width
+  const deadL = x0 + (x1 - x0) * 0.045;  // already fully white here
+  const deadR = x1 - (x1 - x0) * 0.065;
+  // deck top level: widest pieces in X
+  const wb = meshes.map((o) => new THREE.Box3().setFromObject(o));
+  const xe = wb.map((b) => b.max.x - b.min.x);
+  const mx2 = Math.max(...xe);
+  let bodyTopY = worldBox.min.y;
+  meshes.forEach((o, i) => { if (xe[i] > mx2 * 0.55) bodyTopY = Math.max(bodyTopY, wb[i].max.y); });
+  const ySpan = Math.max(bodyTopY - worldBox.min.y, 1);
+  const yDead = worldBox.min.y + ySpan * 0.30;   // fully white below this
+
+  const inkRGB = new THREE.Color(INK);
+  const whiteRGB = new THREE.Color(0xffffff);
+  const vp = new THREE.Vector3();
+
+  const SPLIT = 12;
+  root.traverse((o) => {
+    if (!o.isLineSegments) return;
+    const pos = o.geometry.attributes.position;
+    const parentMat = o.parent ? o.parent.matrixWorld : new THREE.Matrix4();
+    const out = [];
+    const cols = [];
+    const pa = new THREE.Vector3(), pb = new THREE.Vector3(), q = new THREE.Vector3();
+
+    for (let i = 0; i < pos.count; i += 2) {
+      pa.fromBufferAttribute(pos, i);
+      pb.fromBufferAttribute(pos, i + 1);
+      for (let k = 0; k < SPLIT; k++) {
+        const t0 = k / SPLIT, t1 = (k + 1) / SPLIT;
+        q.copy(pa).lerp(pb, t0);
+        out.push(q.x, q.y, q.z);
+        q.copy(pa).lerp(pb, t1);
+        out.push(q.x, q.y, q.z);
+      }
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+    for (let i = 0; i < out.length; i += 3) {
+      vp.set(out[i], out[i + 1], out[i + 2]).applyMatrix4(parentMat);
+      const tl = Math.min(1, Math.max(0, (vp.x - deadL) / fadeLen));
+      const tr = Math.min(1, Math.max(0, (deadR - vp.x) / fadeLen));
+      let e = Math.min(tl, tr);
+      // below the deck: fade out downward, so the pillar legs dissolve instead of ending
+      if (vp.y < bodyTopY) {
+        const ty = Math.min(1, Math.max(0, (vp.y - yDead) / (ySpan - (yDead - worldBox.min.y))));
+        e = Math.min(e, ty);
+      }
+      const sm = e * e * (3 - 2 * e);
+      const c = inkRGB.clone().lerp(whiteRGB, 1 - sm);
+      cols.push(c.r, c.g, c.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    o.geometry.dispose();
+    o.geometry = g;
+  });
+
+  // locate the pylon: tallest geometry in the model
+  let bestY = -Infinity, bestX = 0;
+  const tmp = new THREE.Box3();
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    tmp.setFromObject(o);
+    if (tmp.max.y > bestY) { bestY = tmp.max.y; bestX = (tmp.min.x + tmp.max.x) / 2; }
+  });
+  focalX = bestX;
+  focalTop = bestY;
+
+  const box = new THREE.Box3().setFromObject(root);
+  size = box.getSize(new THREE.Vector3());
+  center = box.getCenter(new THREE.Vector3());
+
+  ready = true;
+  resize();
+  update(0.016, 0);
+  renderer.render(scene, camera);
+});
+
+/* ---------------- camera ---------------- */
+const base = { x: 0, y: 60, z: 800 };
+let HEADROOM = 100;
+const lookAt = new THREE.Vector3(0, 90, 0);
+let tx = 0, ty = 0, mx = 0, my = 0;
+
+function resize() {
+  // size from the canvas' own box so the drawing can never stretch or clip
+  const vw = Math.max(1, Math.round(canvas.clientWidth || innerWidth));
+  const vh = Math.max(1, Math.round(canvas.clientHeight || innerHeight));
+  renderer.setSize(vw, vh, false);
+  camera.aspect = vw / vh;
+  camera.updateProjectionMatrix();
+  if (!ready) return;
+
+  const headroom = focalTop - BODY_Y;
+  HEADROOM = headroom;
+  const portrait = camera.aspect < 1.05;
+
+  lookAt.set(
+    portrait ? focalX - 26 : focalX - 128,
+    BODY_Y + headroom * (portrait ? .575 : .44),
+    center.z
+  );
+
+  const vertical = headroom * (portrait ? 1.13 : 1.08);
+  const dist = vertical / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+
+  base.x = lookAt.x;
+  base.y = lookAt.y - headroom * (portrait ? .30 : .38);
+  base.z = camera.aspect < 1.2 ? dist * 1.12 : dist;
+}
+
+function readPointer(cx, cy) {
+  const w = innerWidth || document.documentElement.clientWidth || 1;
+  const h = innerHeight || document.documentElement.clientHeight || 1;
+  tx = Math.max(-1, Math.min(1, (cx / w - .5) * 2));
+  ty = Math.max(-1, Math.min(1, (cy / h - .5) * 2));
+}
+const onAny = (e) => {
+  if (e.clientX !== undefined) readPointer(e.clientX, e.clientY);
+  else if (e.touches && e.touches[0]) readPointer(e.touches[0].clientX, e.touches[0].clientY);
+};
+["pointermove", "mousemove", "touchmove", "pointerrawupdate"].forEach((ev) => {
+  addEventListener(ev, onAny, { passive: true });
+  document.addEventListener(ev, onAny, { passive: true, capture: true });
+});
+canvas.addEventListener("pointermove", onAny, { passive: true });
+addEventListener("resize", resize);
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let scrollT = 0, scrollTgt = 0;
+
+function readScroll() {
+  const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+  scrollTgt = reduceMotion ? 0 : Math.min(1, Math.max(0, scrollY / max));
+}
+addEventListener('scroll', readScroll, { passive: true });
+addEventListener('resize', readScroll);
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', () => { resize(); readScroll(); });
+}
+readScroll();
+
+function update(dt, t) {
+  mx += (tx - mx) * Math.min(1, dt * 5);
+  my += (ty - my) * Math.min(1, dt * 5);
+  if (reduceMotion) { mx = 0; my = 0; }
+  scrollT += (scrollTgt - scrollT) * Math.min(1, dt * 2.5);
+
+  const p = scrollT;
+  const zoom = 1 - .16 * p;
+  const aimX = lookAt.x - 46 * p;
+  const aimY = lookAt.y + HEADROOM * .12 * p;
+  const swing = mx * 0.14 * (1 - .5 * p);
+  const lift  = my * 0.065;
+  const r = base.z;
+
+  camera.position.set(
+    aimX + Math.sin(swing) * r * 0.62 * zoom,
+    base.y + HEADROOM * .12 * p - Math.sin(lift) * r * 0.85 + Math.sin(t * .5) * .8,
+    base.z * Math.cos(swing) * zoom
+  );
+  camera.lookAt(aimX, aimY - my * 3.5, lookAt.z);
+
+  root.rotation.y = BASE_YAW + mx * .045 * (1 - .5 * p) + .26 * p;
+  root.rotation.x = my * .016;
+}
+
+const clock = new THREE.Clock();
+let lastRaf = performance.now();
+
+function loop() {
+  lastRaf = performance.now();
+  update(Math.min(clock.getDelta(), .05), clock.elapsedTime);
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+setInterval(() => {
+  if (performance.now() - lastRaf > 220) {
+    update(0.033, clock.elapsedTime);
+    renderer.render(scene, camera);
+  }
+}, 60);
+
+/* highlight the section you're in */
+const menuLinks = [...document.querySelectorAll('.menu a')];
+const menuSecs = menuLinks.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+if ('IntersectionObserver' in window) {
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      if (!e.isIntersecting) return;
+      menuLinks.forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id));
+    });
+  }, { threshold: .45 });
+  menuSecs.forEach((el) => io.observe(el));
+}
+
+resize();
+loop();
+</script>
+</body>
+</html>

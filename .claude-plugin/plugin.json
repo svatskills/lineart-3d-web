@@ -1,0 +1,17 @@
+{
+  "name": "lineart-3d-web",
+  "version": "1.0.0",
+  "description": "Turn a 3D asset into white line-art on the web with three.js.",
+  "author": {
+    "name": "lineart-3d-web contributors"
+  },
+  "license": "MIT",
+  "keywords": [
+    "three.js",
+    "3d",
+    "line-art",
+    "webgl",
+    "glb",
+    "minimal-design"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "lineart-3d-web",
+  "owner": {
+    "name": "lineart-3d-web contributors"
+  },
+  "plugins": [
+    {
+      "name": "lineart-3d-web",
+      "source": "./",
+      "description": "Turn a 3D asset into white line-art on the web with three.js.",
+      "version": "1.0.0"
+    }
+  ]
+}
