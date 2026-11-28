@@ -1,5 +1,5 @@
 {
-  "name": "lineart-3d-web",
+  "name": "svatskills",
   "owner": {
     "name": "lineart-3d-web contributors"
   },
@@ -10,5 +10,6 @@
       "description": "Turn a 3D asset into white line-art on the web with three.js.",
       "version": "1.0.0"
     }
-  ]
+  ],
+  "description": "Agent skills by svatskills."
 }

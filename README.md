@@ -16,10 +16,11 @@ Both ends of the model feather into the paper, so no terminus is ever visible:
 
 ## Install
 
-Claude Code (2.1.275 or later, one step):
+Claude Code:
 
 ```
-/plugin install lineart-3d-web --marketplace svatskills/lineart-3d-web
+/plugin marketplace add svatskills/lineart-3d-web
+/plugin install lineart-3d-web@svatskills
 ```
 
 Hermes Agent:
