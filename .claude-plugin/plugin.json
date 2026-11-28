@@ -1,6 +1,6 @@
 {
   "name": "lineart-3d-web",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Turn a 3D asset into white line-art on the web with three.js.",
   "author": {
     "name": "lineart-3d-web contributors"

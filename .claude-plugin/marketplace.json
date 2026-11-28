@@ -8,7 +8,7 @@
       "name": "lineart-3d-web",
       "source": "./",
       "description": "Turn a 3D asset into white line-art on the web with three.js.",
-      "version": "1.0.0"
+      "version": "1.1.0"
     }
   ],
   "description": "Agent skills by svatskills."
