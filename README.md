@@ -32,4 +32,4 @@ hermes skills install svatskills/lineart-3d-web/skills/lineart-3d-web
 Then give your agent a GLB and ask for the page. The procedure, the tuning numbers and a working
 template are inside the skill.
 
-MIT licensed — see [LICENSE](LICENSE).
+see [LICENSE](LICENSE).
