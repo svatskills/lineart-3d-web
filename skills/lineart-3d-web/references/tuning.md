@@ -33,7 +33,7 @@ shrinks with the aspect ratio.
 
 | Constant | Value | Notes |
 |---|---|---|
-| `SPLIT` | `12` | Sub-segments per source segment. Must be > 1, or a long segment fades as one block |
+| `SPLIT` | `ceil(len / 5)`, clamped `4–20` | Sub-segments per source segment. A fixed count steps in visible bands on long cables; scale it with length |
 | `fadeLen` | `(x1-x0) * 0.034` | Length of the dissolve at each end |
 | `deadL` | `x0 + span * 0.045` | Fully-white deadzone; keeps the real end inside it |
 | `deadR` | `x1 - span * 0.065` | Usually a little larger than the left one |
@@ -92,3 +92,37 @@ Halve all of these from what looks right on the first build. Cursor parallax is 
 - Above ~300 meshes, merge static meshes by material before generating edges.
 - `renderer.setPixelRatio(Math.min(devicePixelRatio, 2))` — 3x on phones buys heat, not detail.
 - Give line materials `depthWrite:false`; they only need to be depth-tested against faces.
+
+## Mobile viewport
+
+The browser hides and shows its address bar while you scroll. That changes `innerHeight`, and
+anything measured from it re-lays-out mid-scroll. Four separate symptoms, one cause:
+
+- Section height in `dvh` makes the whole document grow, so the scroll offset lands on shifted
+  content and the page jumps. Capture `innerHeight` once into a custom property and use that:
+
+```
+document.documentElement.style.setProperty("--vh100", innerHeight + "px");
+.sect{min-height:var(--vh100,100svh)}
+```
+
+- Camera aspect following `innerHeight` re-frames the drawing. Size the canvas once
+  (`innerWidth` / `innerHeight`) and remember it; do not resize on every event.
+- `renderer.setSize()` reallocates its buffers. Calling it on each resize event makes the canvas
+  blink. Guard the whole function: if the remembered size is unchanged, return before it.
+- Scroll progress divided by `sh - innerHeight` makes the camera step when the bar hides. Divide by
+  the remembered height instead, and snap to `1` near the document end.
+
+Two more that will show up as a white edge during scroll:
+
+- A `position:fixed; inset:0` overlay (edge feather, vignette) is pinned to the layout viewport, so
+  its edge detaches from the page while the bar animates. Give it an explicit height
+  (`calc(var(--vh100) + 340px)`) so its bottom edge sits well below the fold.
+- The canvas itself needs that headroom too. Render taller than the viewport (`+180px` is enough for
+  a phone toolbar) or its bottom edge enters the frame.
+
+Blur filters are not free: a `filter:blur()` plate behind every text block re-rasterises on each
+scroll frame and competes with the 3D render. A `radial-gradient` looks the same and costs nothing.
+
+On a 120Hz panel `requestAnimationFrame` paints every refresh. Gate the loop to ~70fps for a slow
+parallax; the motion stays smooth with half the GPU work.
